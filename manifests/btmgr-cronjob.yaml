@@ -1,0 +1,76 @@
+# btmgr Kubernetes CronJob
+#
+# Deploys the seed-retention manager. Default schedule: hourly.
+# Credentials come from the `btmgr-secrets` secret. The cooldown clock
+# (SQLite, per ADR-0002) lives on the `btmgr-state` PVC.
+#
+# Mode:
+#   - default CMD is --dry-run: safe for the first deploy; watch the logs.
+#   - when satisfied, remove the `args: ["--dry-run"]` line to switch to APPLY.
+#
+# Build & push the image first:
+#   docker build -f docker/Dockerfile -t ghcr.io/sylvain/btmgr:0.1.0 .
+#   docker push ghcr.io/sylvain/btmgr:0.1.0
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: btmgr-secrets
+  namespace: default
+type: Opaque
+stringData:
+  # fill these in before applying (or create via kubectl create secret instead)
+  DELUGE_URL: "https://deluge.k3s.nf.lab/json"
+  DELUGE_PASSWORD: "CHANGE_ME"
+  TORRENTING_COOKIE: "uid=CHANGE_ME; pass=CHANGE_ME"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: btmgr-state
+  namespace: default
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 16Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: btmgr
+  namespace: default
+spec:
+  schedule: "0 * * * *"          # hourly
+  concurrencyPolicy: Forbid       # never overlap runs (single SQLite writer)
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 300  # a run must never hang past 5 min
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: btmgr
+              image: ghcr.io/sylvain/btmgr:0.1.0
+              imagePullPolicy: IfNotPresent
+              args: ["--dry-run"]  # remove to switch to APPLY mode
+              envFrom:
+                - secretRef:
+                    name: btmgr-secrets
+              volumeMounts:
+                - name: state
+                  mountPath: /data
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+          volumes:
+            - name: state
+              persistentVolumeClaim:
+                claimName: btmgr-state
