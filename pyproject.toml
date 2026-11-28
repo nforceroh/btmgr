@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "btmgr"
 version = "0.1.0"
-description = "BitTorrent MaGeR — manage Torrenting.com private tracker torrents via Deluge"
+description = "BitTorrent Manager — manage Torrenting.com private tracker torrents via Deluge"
 requires-python = ">=3.11"
 dependencies = [
     "deluge-client",
