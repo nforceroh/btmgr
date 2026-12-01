@@ -3,7 +3,7 @@
 Fetches https://torrenting.com/peers with the account cookie and extracts,
 for each torrent the account is seeding, its display name and whether the
 "Requirement met" badge is shown. The Requirement met badge is the
-authoritative pause trigger (see CONTEXT.md).
+authoritative cooldown trigger (see CONTEXT.md).
 """
 import gzip
 import re

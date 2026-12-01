@@ -9,6 +9,5 @@ manifests
 docker
 test_*.py
 README.md
-INSTALL.md
 CONTEXT.md
 AGENTS.md

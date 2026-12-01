@@ -8,7 +8,7 @@ Accepted (amends ADR-0001)
 
 ## Context
 
-ADR-0001 encoded cooldown state purely in the Deluge label (`completed` → `completed-cooldown`), noting the label records *that* a torrent is cooling but not *when* the pause began. Enforcing the 24-hour cooldown requires the start time. Without it, the run after the pause deletes the torrent after only ~1 hour of cooling instead of 24.
+ADR-0001 encoded cooldown state purely in the Deluge label (`completed` → `completed-cooldown`), noting the label records *that* a torrent is cooling but not *when* cooldown began. Enforcing the 24-hour cooldown requires the start time. Without it, the next run could delete the torrent after only ~1 hour of cooling instead of 24.
 
 Two questions: where to record `cooldown_started_at`, and whether the workload should stay a periodic CronJob or become an always-on pod now that it has durable state.
 

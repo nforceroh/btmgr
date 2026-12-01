@@ -6,7 +6,7 @@ A Python CronJob that manages Torrenting.com private tracker torrents through th
 
 1. **Identify candidates** — torrents in Deluge carrying the `completed` label, whose tracker host is `jumbohostpro.eu` or `connecting.center`, and whose `time_added` is ≥3 days ago.
 2. **Check the tracker** — fetch the Torrenting.com peers list (cookie from `TORRENTING_COOKIE` env), match candidates by name, and verify the **Requirement met** badge.
-3. **Pause** — candidates with requirement met are paused in Deluge and relabeled `completed` → `completed-cooldown`.
+3. **Relabel** — candidates with requirement met remain running in Deluge and are relabeled `completed` → `completed-cooldown`.
 4. **Delete** — after ≥24h in cooldown, the torrent **and its data** are removed from Deluge. No tracker interaction needed for deletion.
 
 ---
@@ -16,26 +16,32 @@ A Python CronJob that manages Torrenting.com private tracker torrents through th
 ### 1. Clone & enter the project
 
 ```bash
-git clone https://github.com/sylvain/btmgr.git
+git clone https://github.com/nforceroh/btmgr.git
 cd btmgr
 ```
 
 ### 2. Set up the Python environment
 
+Using [uv](https://docs.astral.sh/uv/) is recommended:
+
 ```bash
-# Create and activate the uv-managed venv
-python3 -m venv .venv
+# Install uv first if it is not already available:
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Create and activate the project environment
+uv venv .venv
 source .venv/bin/activate
 
-# Install dependencies (uv is bundled; pip works too)
-pip install -U pip
-pip install deluge-client python-dotenv pytest
+# Install btmgr and its dependencies in editable mode
+uv pip install -e .
 ```
 
-### 2b. Faster: use the pre-built venv
+Alternatively, use Python's built-in `venv` and pip:
 
 ```bash
-source .venv/bin/activate   # already has deluge-client, python-dotenv, pytest
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
 ```
 
 ### 3. Configure your `.env`
@@ -54,6 +60,8 @@ cp .env.example .env
 | `DELUGE_URL` | yes | `https://deluge.k3s.nf.lab/json` | Deluge endpoint — include `/json` for Web UI JSON-RPC mode, or omit for daemon RPC mode (port 58846) |
 | `DELUGE_PASSWORD` | yes | `your_deluge_password` | Password for Deluge authentication (Web UI or daemon, depending on mode) |
 | `TORRENTING_COOKIE` | yes | `f3ab64; tt_du=1795886006` | Cookie string for `https://torrenting.com/peers` (your private tracker session) |
+| `MINIMUM_SEED_TIME` | no | `72` | Minimum seed age before a candidate can be relabeled, in whole hours (default: 72) |
+| `DELETE_COOLDOWN_TIME` | no | `24` | Time a relabeled torrent remains before deletion, in whole hours (default: 24) |
 
 ### 4. Run the tests
 
@@ -65,13 +73,37 @@ python tests/test_deluge_access.py
 python tests/test_torrenting_peers.py
 ```
 
-### 5. Run the CronJob (inside the k8s cluster)
+### 5. Run locally during development
+
+With `.env` configured and the virtual environment activated, run the manager
+locally in dry-run mode first. This connects to Deluge and checks the tracker,
+but does not relabel or delete any torrents:
+
+```bash
+btmgr --dry-run --verbose
+```
+
+To apply relabeling and deletion locally after reviewing the dry-run output,
+omit `--dry-run`:
+
+```bash
+btmgr --verbose
+```
+
+The local SQLite state file defaults to `/data/btmgr.db`. Override it with a
+path writable by your development user:
+
+```bash
+btmgr --dry-run --state-db ./data/btmgr.db
+```
+
+### 6. Run the CronJob (inside the k8s cluster)
 
 The main entry point is `btmgr/app.py`. Build the image and deploy the CronJob to your k8s cluster:
 
 ```bash
-docker build -f docker/Dockerfile -t ghcr.io/sylvain/btmgr:0.1.0 .
-docker push ghcr.io/sylvain/btmgr:0.1.0
+docker build -f docker/Dockerfile -t ghcr.io/nforceroh/btmgr:0.1.0 .
+docker push ghcr.io/nforceroh/btmgr:0.1.0
 kubectl apply -f manifests/btmgr-cronjob.yaml
 ```
 
@@ -81,7 +113,7 @@ The CronJob runs hourly by default (overridable via `.spec.schedule`). Each run:
 2. Lists all torrents, filters candidates (label `completed` + tracker host + `time_added` ≥3 days)
 3. Fetches `https://torrenting.com/peers` with `TORRENTING_COOKIE`
 4. Matches candidates by name, checks the **Requirement met** badge
-5. Pauses + relabels candidates with requirement met (`completed` → `completed-cooldown`)
+5. Relabels candidates with requirement met while leaving them running (`completed` → `completed-cooldown`)
 6. Deletes torrents in `completed-cooldown` for ≥24h (removes torrent + data from Deluge)
 7. Logs results and exits
 
@@ -98,7 +130,7 @@ btmgr/
 ├── tests/                     # connectivity test scripts
 │   ├── test_deluge_access.py
 │   └── test_torrenting_peers.py
-├── btmgr/                    # actual package (to be created)
+├── btmgr/                    # Python package
 │   ├── __init__.py
 │   ├── app.py                  # main entry point (state machine)
 ├── docker/                 # Dockerfile + .dockerignore
@@ -123,8 +155,8 @@ mkdir -p btmgr/docs/adr
 # - Q1–Q23 answered, all "yes"
 # - Cooldown state encoded in Deluge label (ADR-0001)
 # - Candidate gate: label `completed` + added ≥3 days + tracker host
-# - Pause trigger: both local rule AND tracker badge
-# - State: no separate store; inferred from labels each run
+# - Cooldown trigger: both local rule AND tracker badge
+# - State: Deluge labels plus the SQLite cooldown clock
 ```
 
 ### Running tests locally
@@ -161,8 +193,8 @@ All 23 questions were answered. Highlights:
 |----------|--------|
 | **Transport** | Deluge daemon RPC via `deluge-client`; URL mode: `/json` → Web UI JSON-RPC (port 8112), otherwise daemon RPC (port 58846) |
 | **Candidate gate** | Label `completed` **+** `time_added` ≥3 days **+** tracker host in (`jumbohostpro.eu`, `connecting.center`) |
-| **Pause trigger** | **Both** (local rule **and** tracker "Requirement met" badge) — belt and braces |
-| **Cooldown state** | Encoded in Deluge label: `completed` → `completed-cooldown` when paused ([ADR-0001](/home/sylvain/gitdev/btmgr/docs/adr/0001-label-encoded-cooldown-state.md)) |
+| **Cooldown trigger** | Local rule **and** tracker "Requirement met" badge — relabel while leaving the torrent running |
+| **Cooldown state** | Encoded in Deluge label: `completed` → `completed-cooldown` ([ADR-0001](/home/sylvain/gitdev/btmgr/docs/adr/0001-label-encoded-cooldown-state.md)) |
 | **Deletion** | After ≥24h cooldown, `remove()` + data; no tracker interaction needed |
 | **State store** | No separate PVC/DB/SQLite — state lives in Deluge labels; survives pod restarts |
 | **Cron cadence** | Hourly default, overridable via k8s `schedule`; strictly idempotent per run |
