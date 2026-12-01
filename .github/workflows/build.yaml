@@ -19,6 +19,7 @@ jobs:
     uses: nforceroh/.github/.github/workflows/image-build.yaml@v1
     with:
       test-command: ""
+      provenance: false
     permissions:
       contents: read
       packages: write
