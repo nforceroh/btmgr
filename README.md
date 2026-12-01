@@ -72,26 +72,7 @@ cp .env.example .env
 | `SMTP_TO` | no | `you@example.com` | Comma-separated recipient address(es) (required when `SMTP_HOST` is set) |
 | `ALERT_RESEND_HOURS` | no | `24` | Minimum hours before re-sending an unchanged Hit & Run alert (`0` = every run) |
 
-### 4. Run the tests
-
-```bash
-# Build and run the container smoke tests:
-make test
-
-# Verify Deluge connectivity (will fail outside the k8s cluster — expected)
-python tests/test_deluge_access.py
-
-# Verify Torrenting.com peers list access
-python tests/test_torrenting_peers.py
-
-# Send a test Hit & Run alert email using your SMTP_* variables in .env
-python tests/test_smtp_notify.py
-
-# Run offline unit tests
-python -m unittest tests/test_btmgr.py -v
-```
-
-### 5. Run locally during development
+### 4. Run locally during development
 
 With `.env` configured and the virtual environment activated, run the manager
 locally in dry-run mode first. This connects to Deluge and checks the tracker,
@@ -125,7 +106,7 @@ kubectl apply -f k8s/btmgr-cronjob.yaml
 ```
 
 Pushes to `main`, version tags, pull requests, and the weekly schedule build
-and test the image through the shared
+and build the image through the shared
 [nforceroh/.github](https://github.com/nforceroh/.github) workflow. Publishes
 from `main` and version tags go to `ghcr.io/nforceroh/btmgr`; the workflow is
 the only publisher.
@@ -150,9 +131,6 @@ The CronJob runs hourly by default (overridable via `.spec.schedule`). Each run:
 btmgr/
 ├── .env                  # runtime secrets (gitignored)
 ├ .venv/                  # Python venv (gitignored)
-├── tests/                     # connectivity test scripts
-│   ├── test_deluge_access.py
-│   └── test_torrenting_peers.py
 ├── btmgr/                  # Python package
 │   ├── __init__.py
 │   ├── app.py                  # main entry point (state machine)
@@ -182,32 +160,6 @@ mkdir -p btmgr/docs/adr
 # - State: Deluge labels plus the SQLite cooldown clock
 ```
 
-### Running tests locally
-
-```bash
-# From the project root, with venv active:
-pytest -v
-```
-
-Tests currently include:
-
-- `tests/test_deluge_access.py` — verifies Deluge RPC connection (structure; expected to fail with `No route to host` outside the cluster)
-- `tests/test_torrenting_peers.py` — verifies Torrenting.com peers list fetch (connectivity confirmed; badge parsing is JS-rendered)
-
-### Local testing without a cluster
-
-If you don't have a reachable Deluge daemon, you can still run the Torrenting.com test:
-
-```bash
-python tests/test_torrenting_peers.py
-```
-
-It fetches `https://torrenting.com/peers` with your cookie and confirms 200 response.
-
-For Deluge logic testing without a real daemon, the script uses `deluge-client` with configurable URL/mode. Point `DELUGE_URL` at `http://127.0.0.1:58846` after starting a local `deluged -d`, or mock the client (see `tests/test_deluge_access.py` for the entry point).
-
----
-
 ## 📜 Design decisions (from grill-with-docs)
 
 All 23 questions were answered. Highlights:
@@ -222,7 +174,7 @@ All 23 questions were answered. Highlights:
 | **State store** | No separate PVC/DB/SQLite — state lives in Deluge labels; survives pod restarts |
 | **Cron cadence** | Hourly default, overridable via k8s `schedule`; strictly idempotent per run |
 | **Safety** | Strictly candidates only; log-and-skip on anomalies; idempotent per run |
-| **Language/stack** | Python 3, `deluge-client`, `python-dotenv`, pytest |
+| **Language/stack** | Python 3, `deluge-client`, `python-dotenv` |
 
 ---
 
