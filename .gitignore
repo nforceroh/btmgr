@@ -12,6 +12,7 @@ dist/
 # Virtual environments
 .venv/
 venv/
+uv.lock
 
 # State (SQLite cooldown clock — machine-local, mounted from PVC in k8s)
 *.db
