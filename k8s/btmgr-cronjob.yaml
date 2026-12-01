@@ -16,7 +16,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: btmgr-secrets
-  namespace: default
+  namespace: torrent
 type: Opaque
 stringData:
   # fill these in before applying (or create via kubectl create secret instead)
@@ -38,7 +38,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: btmgr-state
-  namespace: default
+  namespace: torrent
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
@@ -49,7 +49,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: btmgr
-  namespace: default
+  namespace: torrent
 spec:
   schedule: "0 * * * *"          # hourly
   concurrencyPolicy: Forbid       # never overlap runs (single SQLite writer)
