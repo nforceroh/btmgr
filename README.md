@@ -62,6 +62,15 @@ cp .env.example .env
 | `TORRENTING_COOKIE` | yes | `f3ab64; tt_du=1795886006` | Cookie string for `https://torrenting.com/peers` (your private tracker session) |
 | `MINIMUM_SEED_TIME` | no | `72` | Minimum seed age before a candidate can be relabeled, in whole hours (default: 72) |
 | `DELETE_COOLDOWN_TIME` | no | `24` | Time a relabeled torrent remains before deletion, in whole hours (default: 24) |
+| `SMTP_HOST` | no | `smtp.example.com` | SMTP server hostname; when set, sends email on Torrenting.com Hit & Run / seed-back alerts |
+| `SMTP_PORT` | no | `587` | SMTP server port (default: `587`) |
+| `SMTP_TLS` | no | `starttls` | TLS mode: `starttls` (default for 587), `ssl` (default for 465), or `none` (default for 25) |
+| `SMTP_VERIFY_TLS` | no | `true` | Verify SMTP TLS certificates (`false` allows self-signed internal relays) |
+| `SMTP_USER` | no | `alerts@example.com` | Optional SMTP username (if unset, skips `AUTH`) |
+| `SMTP_PASSWORD` | no | `your_smtp_password` | SMTP password (required when `SMTP_USER` is set) |
+| `SMTP_FROM` | no | `btmgr@example.com` | Sender address (defaults to `SMTP_USER` when set) |
+| `SMTP_TO` | no | `you@example.com` | Comma-separated recipient address(es) (required when `SMTP_HOST` is set) |
+| `ALERT_RESEND_HOURS` | no | `24` | Minimum hours before re-sending an unchanged Hit & Run alert (`0` = every run) |
 
 ### 4. Run the tests
 
@@ -71,6 +80,12 @@ python tests/test_deluge_access.py
 
 # Verify Torrenting.com peers list access
 python tests/test_torrenting_peers.py
+
+# Send a test Hit & Run alert email using your SMTP_* variables in .env
+python tests/test_smtp_notify.py
+
+# Run offline unit tests
+python -m unittest tests/test_btmgr.py -v
 ```
 
 ### 5. Run locally during development

@@ -23,6 +23,16 @@ stringData:
   DELUGE_URL: "https://deluge.k3s.nf.lab/json"
   DELUGE_PASSWORD: "CHANGE_ME"
   TORRENTING_COOKIE: "uid=CHANGE_ME; pass=CHANGE_ME"
+  # Optional SMTP email notifications for Hit & Run / seed-back alerts:
+  # SMTP_HOST: "smtp.example.com"
+  # SMTP_PORT: "587"
+  # SMTP_TLS: "starttls"
+  # SMTP_VERIFY_TLS: "true"
+  # SMTP_USER: "alerts@example.com"
+  # SMTP_PASSWORD: "CHANGE_ME"
+  # SMTP_FROM: "btmgr@example.com"
+  # SMTP_TO: "you@example.com"
+  # ALERT_RESEND_HOURS: "24"
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

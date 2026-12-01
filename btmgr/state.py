@@ -24,6 +24,12 @@ class StateStore:
             " name TEXT NOT NULL,"
             " started_at INTEGER NOT NULL)"
         )
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS alert_state ("
+            " kind TEXT PRIMARY KEY,"
+            " signature TEXT NOT NULL,"
+            " sent_at INTEGER NOT NULL)"
+        )
         self.conn.commit()
 
     def start_cooldown(self, torrent_id, name, now=None):
@@ -45,3 +51,32 @@ class StateStore:
             "DELETE FROM cooldown WHERE torrent_id = ?", (torrent_id,)
         )
         self.conn.commit()
+
+    def get_alert_state(self, kind="seed_back"):
+        row = self.conn.execute(
+            "SELECT signature, sent_at FROM alert_state WHERE kind = ?",
+            (kind,),
+        ).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def record_alert_sent(self, signature, now=None, kind="seed_back"):
+        self.conn.execute(
+            "INSERT OR REPLACE INTO alert_state (kind, signature, sent_at) VALUES (?,?,?)",
+            (kind, signature, int(now if now is not None else time.time())),
+        )
+        self.conn.commit()
+
+    def clear_alert_state(self, kind="seed_back"):
+        self.conn.execute(
+            "DELETE FROM alert_state WHERE kind = ?", (kind,)
+        )
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
