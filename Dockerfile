@@ -1,5 +1,5 @@
-# Build from the repo root (context must include pyproject.toml and btmgr/):
-#   docker build -f docker/Dockerfile -t ghcr.io/sylvain/btmgr:0.1.0 .
+# Build from the repo root:
+#   docker build -t ghcr.io/nforceroh/btmgr:0.1.0 .
 FROM python:3.12-slim
 
 WORKDIR /app

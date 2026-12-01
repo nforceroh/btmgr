@@ -75,6 +75,9 @@ cp .env.example .env
 ### 4. Run the tests
 
 ```bash
+# Build and run the container smoke tests:
+make test
+
 # Verify Deluge connectivity (will fail outside the k8s cluster — expected)
 python tests/test_deluge_access.py
 
@@ -117,10 +120,15 @@ btmgr --dry-run --state-db ./data/btmgr.db
 The main entry point is `btmgr/app.py`. Build the image and deploy the CronJob to your k8s cluster:
 
 ```bash
-docker build -f docker/Dockerfile -t ghcr.io/nforceroh/btmgr:0.1.0 .
-docker push ghcr.io/nforceroh/btmgr:0.1.0
-kubectl apply -f manifests/btmgr-cronjob.yaml
+make build TAG=0.1.0
+kubectl apply -f k8s/btmgr-cronjob.yaml
 ```
+
+Pushes to `main`, version tags, pull requests, and the weekly schedule build
+and test the image through the shared
+[nforceroh/.github](https://github.com/nforceroh/.github) workflow. Publishes
+from `main` and version tags go to `ghcr.io/nforceroh/btmgr`; the workflow is
+the only publisher.
 
 The CronJob runs hourly by default (overridable via `.spec.schedule`). Each run:
 
@@ -145,11 +153,11 @@ btmgr/
 ├── tests/                     # connectivity test scripts
 │   ├── test_deluge_access.py
 │   └── test_torrenting_peers.py
-├── btmgr/                    # Python package
+├── btmgr/                  # Python package
 │   ├── __init__.py
 │   ├── app.py                  # main entry point (state machine)
-├── docker/                 # Dockerfile + .dockerignore
-├── manifests/              # k8s manifests
+├── Dockerfile              # production image
+├── k8s/                    # Kubernetes manifests
 │   ├── deluge.py          # Deluge RPC client wrapper
 │   ├── tracker.py          # Torrenting.com peers fetcher + badge parser
 │   └── state.py            # cooldown state machine (label-encoded, per ADR-0001)

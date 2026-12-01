@@ -9,8 +9,8 @@
 #   - when satisfied, remove the `args: ["--dry-run"]` line to switch to APPLY.
 #
 # Build & push the image first:
-#   docker build -f docker/Dockerfile -t ghcr.io/sylvain/btmgr:0.1.0 .
-#   docker push ghcr.io/sylvain/btmgr:0.1.0
+#   docker build -t ghcr.io/nforceroh/btmgr:0.1.0 .
+#   docker push ghcr.io/nforceroh/btmgr:0.1.0
 ---
 apiVersion: v1
 kind: Secret
@@ -64,7 +64,7 @@ spec:
           restartPolicy: Never
           containers:
             - name: btmgr
-              image: ghcr.io/sylvain/btmgr:0.1.0
+              image: ghcr.io/nforceroh/btmgr:0.1.0
               imagePullPolicy: IfNotPresent
               args: ["--dry-run"]  # remove to switch to APPLY mode
               envFrom:
