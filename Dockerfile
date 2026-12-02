@@ -20,4 +20,3 @@ USER appuser
 # Optional:
 #   BTMGR_STATE_DB (default /data/btmgr.db; the k8s PVC mounts at /data)
 ENTRYPOINT ["python", "-m", "btmgr.app"]
-CMD ["--dry-run"]
