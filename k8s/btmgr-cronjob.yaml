@@ -5,8 +5,7 @@
 # (SQLite, per ADR-0002) lives on the `btmgr-state` PVC.
 #
 # Mode:
-#   - default CMD is --dry-run: safe for the first deploy; watch the logs.
-#   - when satisfied, remove the `args: ["--dry-run"]` line to switch to APPLY.
+#   - runs in APPLY mode; relabeling and deletion are enabled.
 #
 # Build & push the image first:
 #   docker build -t ghcr.io/nforceroh/btmgr:0.1.0 .
@@ -62,11 +61,13 @@ spec:
       template:
         spec:
           restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
           containers:
             - name: btmgr
               image: ghcr.io/nforceroh/btmgr:0.1.0
               imagePullPolicy: IfNotPresent
-              args: ["--dry-run"]  # remove to switch to APPLY mode
               envFrom:
                 - secretRef:
                     name: btmgr-secrets
