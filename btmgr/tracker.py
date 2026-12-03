@@ -11,9 +11,13 @@ https://torrenting.com/seeding_back.php for the list of affected torrents.
 """
 import gzip
 import html
+import logging
 import re
 import urllib.parse
 import urllib.request
+from urllib.error import HTTPError
+
+logger = logging.getLogger(__name__)
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) btmgr/0.1"
 
@@ -27,17 +31,40 @@ def _strip_tags(fragment):
     return html.unescape(re.sub(r"\s+", " ", text)).strip()
 
 
+def _safe_url(url):
+    parts = urllib.parse.urlsplit(url)
+    return f"{parts.scheme}://{parts.hostname or ''}{parts.path}"
+
+
 def fetch_html(url, cookie, timeout=30):
     req = urllib.request.Request(
         url,
         headers={"Cookie": cookie, "User-Agent": UA,
                  "Accept-Encoding": "gzip"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = resp.read()
-        if resp.headers.get("Content-Encoding") == "gzip":
-            body = gzip.decompress(body)
-        return body.decode("utf-8", errors="replace")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read()
+            content_encoding = resp.headers.get("Content-Encoding")
+            if content_encoding == "gzip":
+                body = gzip.decompress(body)
+            logger.debug(
+                "tracker HTTP response: status=%s url=%s content_type=%s "
+                "content_encoding=%s bytes=%d",
+                resp.status,
+                _safe_url(resp.geturl()),
+                resp.headers.get("Content-Type", "unknown"),
+                content_encoding or "identity",
+                len(body),
+            )
+            return body.decode("utf-8", errors="replace")
+    except HTTPError as exc:
+        logger.warning(
+            "tracker HTTP error: status=%d url=%s",
+            exc.code,
+            _safe_url(exc.url),
+        )
+        raise
 
 
 def fetch_peers_html(cookie, timeout=30):
@@ -151,9 +178,19 @@ def get_requirement_status(cookie):
 def get_tracker_status(cookie, timeout=30):
     """Fetch peers list and any active Hit & Run / seed-back alert details."""
     peers_html = fetch_peers_html(cookie, timeout=timeout)
+    parsed_peers = parse_peers(peers_html)
+    logger.debug(
+        "tracker peers parse: table_rows=%d seeding_cells=%d parsed_entries=%d "
+        "password_input=%s challenge_marker=%s",
+        len(re.findall(r"<tr\b", peers_html, re.I)),
+        len(re.findall(r'data-label\s*=\s*["\']seeding["\']', peers_html, re.I)),
+        len(parsed_peers),
+        bool(re.search(r"<input\b[^>]*\btype\s*=\s*[\"']password[\"']", peers_html, re.I)),
+        bool(re.search(r"captcha|challenge-platform|cf-chl-", peers_html, re.I)),
+    )
     requirements = {
         name: info["requirement_met"]
-        for name, info in parse_peers(peers_html).items()
+        for name, info in parsed_peers.items()
     }
     alert = parse_seed_back_alert(peers_html)
     seeding_back = []
@@ -162,6 +199,7 @@ def get_tracker_status(cookie, timeout=30):
         try:
             sb_html = fetch_seeding_back_html(cookie, url=alert["href"], timeout=timeout)
             seeding_back = parse_seeding_back(sb_html)
+            logger.debug("tracker seed-back parse: parsed_entries=%d", len(seeding_back))
         except Exception as exc:
             seeding_back_error = f"{type(exc).__name__}: {exc}"
     return {

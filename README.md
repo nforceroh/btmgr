@@ -82,8 +82,8 @@ but does not relabel or delete any torrents:
 btmgr --dry-run --verbose
 ```
 
-With `--verbose`, per-torrent candidate checks and decision reasons are emitted
-as DEBUG log records.
+With `--verbose`, per-torrent candidate checks and decision reasons, along with
+tracker response metadata and parser counts, are emitted as DEBUG log records.
 
 To apply relabeling and deletion locally after reviewing the dry-run output,
 omit `--dry-run`:
