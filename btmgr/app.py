@@ -17,6 +17,7 @@ Dry run (--dry-run): performs every check and prints what it would do, but
 performs no writes (no label change, no deletion).
 """
 import argparse
+import logging
 import re
 import json
 import os
@@ -28,6 +29,8 @@ from dotenv import load_dotenv
 from .deluge import DelugeClient, DelugeError
 from .notify import build_seed_back_email, load_smtp_config_from_env, send_email
 from .tracker import get_tracker_status
+
+logger = logging.getLogger(__name__)
 
 TRACKER_HOSTS = {"jumbohostpro.eu", "connecting.center"}
 MIN_AGE = 3 * 24 * 3600          # 3 days since time_added
@@ -69,10 +72,45 @@ def normalize_name(name):
 
 
 def is_candidate(torrent, now, min_age=MIN_AGE):
-    return (
-        torrent.get("label") == LABEL_COMPLETED
-        and torrent.get("tracker_host") in TRACKER_HOSTS
-        and (now - (torrent.get("time_added") or 0)) >= min_age
+    return candidate_checks(torrent, now, min_age)["candidate"]
+
+
+def candidate_checks(torrent, now, min_age):
+    added_at = torrent.get("time_added")
+    age_seconds = now - (added_at or 0)
+    label_ok = torrent.get("label") == LABEL_COMPLETED
+    tracker_host_ok = torrent.get("tracker_host") in TRACKER_HOSTS
+    age_ok = age_seconds >= min_age
+    return {
+        "label_ok": label_ok,
+        "tracker_host_ok": tracker_host_ok,
+        "added_at": added_at,
+        "age_seconds": age_seconds,
+        "age_ok": age_ok,
+        "candidate": label_ok and tracker_host_ok and age_ok,
+    }
+
+
+def _log_candidate_diagnostic(torrent, checks, tracker_result, min_age, decision):
+    tracker_state = (
+        "requirement-met" if tracker_result is True
+        else "requirement-not-met" if tracker_result is False
+        else "not-listed"
+    )
+    logger.debug(
+        "candidate check: %s | label=%r (%s) | tracker_host=%r (%s) | "
+        "time_added=%r | age=%.2fh (minimum %gh; %s) | tracker=%s | decision=%s",
+        torrent["name"][:70],
+        torrent.get("label"),
+        "ok" if checks["label_ok"] else "mismatch",
+        torrent.get("tracker_host"),
+        "allowed" if checks["tracker_host_ok"] else "not-allowed",
+        checks["added_at"],
+        checks["age_seconds"] / 3600,
+        min_age / 3600,
+        "ok" if checks["age_ok"] else "too-young",
+        tracker_state,
+        decision,
     )
 
 
@@ -184,16 +222,25 @@ def run(dry_run=False, verbose=False, state_path=None):
         )
 
         to_label, to_delete, cooling, keep = [], [], [], []
+        age_qualified = 0
         for t in torrents:
             name = t["name"]
             if is_cooling(t, now):
                 if normalize_name(name) in seeding_back_norms:
                     print(f"⚠ cooling torrent is on Seed-Back Center; keeping: {name}")
                     keep.append(name)
+                    if verbose:
+                        logger.debug("cooldown check: %s | on Seed-Back Center | decision=keep", name[:70])
                     continue
-                if tracker_met(name) is False:
+                status_result = tracker_met(name)
+                if status_result is False:
                     print(f"⚠ cooling but tracker shows NOT met (removed from peers list?): {name}")
                     keep.append(name)
+                    if verbose:
+                        logger.debug(
+                            "cooldown check: %s | tracker=requirement-not-met | decision=keep",
+                            name[:70],
+                        )
                     continue
                 started = store.get_cooldown_started_at(t["id"])
                 if started is None:
@@ -201,25 +248,55 @@ def run(dry_run=False, verbose=False, state_path=None):
                     # restart the clock rather than delete early
                     print(f"⚠ cooling without recorded start; restarting 24h clock: {name}")
                     cooling.append((t, now))
+                    if verbose:
+                        logger.debug(
+                            "cooldown check: %s | start time missing | decision=restart clock",
+                            name[:70],
+                        )
                 elif now - started >= cooldown:
                     to_delete.append(t)
+                    if verbose:
+                        logger.debug("cooldown check: %s | cooldown elapsed | decision=delete", name[:70])
                 else:
                     remaining = (cooldown - (now - started)) // 3600
                     keep.append(f"{name[:55]} (cooldown, ~{remaining}h left)")
-            elif is_candidate(t, now, min_age):
-                if tracker_met(name):
+                    if verbose:
+                        logger.debug(
+                            "cooldown check: %s | about %sh remaining | decision=keep",
+                            name[:70],
+                            remaining,
+                        )
+            else:
+                checks = candidate_checks(t, now, min_age)
+                status_result = tracker_met(name)
+                if checks["candidate"]:
+                    age_qualified += 1
+                if checks["candidate"] and status_result is True:
                     to_label.append(t)
+                    decision = "relabel"
+                elif checks["candidate"]:
+                    keep.append(name)
+                    decision = (
+                        "keep: tracker requirement not met"
+                        if status_result is False
+                        else "keep: no matching tracker entry"
+                    )
                 else:
                     keep.append(name)
-            else:
-                keep.append(name)
+                    failures = []
+                    if not checks["label_ok"]:
+                        failures.append("label is not completed")
+                    if not checks["tracker_host_ok"]:
+                        failures.append("tracker host is not allowed")
+                    if not checks["age_ok"]:
+                        failures.append("below minimum age")
+                    decision = "keep: " + ", ".join(failures)
+                if verbose:
+                    _log_candidate_diagnostic(t, checks, status_result, min_age, decision)
 
-        print(f"candidates ready to label: {len(to_label)} | cooling (clock running): {len(cooling)} "
+        print(f"age-qualified candidates: {age_qualified} | candidates ready to label: {len(to_label)} "
+              f"| cooling (clock running): {len(cooling)} "
               f"| ready to delete: {len(to_delete)} | keep seeding: {len(keep)}")
-        if verbose:
-            for name in keep:
-                print(f"  keep: {name[:70]}")
-
         mode = "DRY RUN" if dry_run else "APPLY"
         print(f"--- {mode} ---")
 
@@ -254,10 +331,14 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true",
                         help="report actions without labeling/deleting")
     parser.add_argument("--verbose", "-v", action="store_true",
-                        help="also list torrents kept seeding")
+                        help="enable per-torrent DEBUG logging")
     parser.add_argument("--state-db", default=None,
                         help="path to the SQLite state file (default $BTMGR_STATE_DB or /data/btmgr.db)")
     args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.WARNING,
+        format="%(levelname)s: %(message)s",
+    )
     try:
         return run(dry_run=args.dry_run, verbose=args.verbose, state_path=args.state_db)
     except DelugeError as e:

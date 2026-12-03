@@ -82,6 +82,9 @@ but does not relabel or delete any torrents:
 btmgr --dry-run --verbose
 ```
 
+With `--verbose`, per-torrent candidate checks and decision reasons are emitted
+as DEBUG log records.
+
 To apply relabeling and deletion locally after reviewing the dry-run output,
 omit `--dry-run`:
 
@@ -93,7 +96,7 @@ The local SQLite state file defaults to `/data/btmgr.db`. Override it with a
 path writable by your development user:
 
 ```bash
-btmgr --dry-run --state-db ./data/btmgr.db
+python -m btmgr.app --dry-run --state-db ./data/btmgr.db
 ```
 
 ### 6. Run the CronJob (inside the k8s cluster)
@@ -105,7 +108,22 @@ make build TAG=0.1.0
 kubectl apply -f k8s/btmgr-cronjob.yaml
 ```
 
-Pushes to `main`, version tags, pull requests, and the weekly schedule build
+For an immediate one-shot diagnostic dry run without waiting for the CronJob:
+
+```bash
+kubectl apply -f k8s/pod.yaml
+kubectl logs -n torrent -f btmgr-debug
+```
+
+The Pod uses `--dry-run --verbose`, so it reports candidate decisions without
+relabeling or deleting torrents. Delete it after it completes; delete it before
+applying again to start another run:
+
+```bash
+kubectl delete -f k8s/pod.yaml
+```
+
+Pushes to `master`, version tags, pull requests, and the weekly schedule build
 and build the image through the shared
 [nforceroh/.github](https://github.com/nforceroh/.github) workflow. Publishes
 from `main` and version tags go to `ghcr.io/nforceroh/btmgr`; the workflow is

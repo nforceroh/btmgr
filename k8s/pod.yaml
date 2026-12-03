@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: btmgr-debug
+  namespace: torrent
+  labels:
+    app: btmgr
+    run: debug
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  containers:
+    - name: btmgr
+      image: ghcr.io/nforceroh/btmgr:latest
+      imagePullPolicy: Always
+      args:
+        - --dry-run
+        - --verbose
+        - --state-db
+        - /tmp/btmgr.db
+      envFrom:
+        - secretRef:
+            name: btmgr-env
+      env:
+        - name: DELUGE_URL
+          value: "https://deluge.k3s.nf.lab/json"
+        - name: MINIMUM_SEED_TIME
+          value: "72"
+        - name: DELETE_COOLDOWN_TIME
+          value: "24"
+        - name: ALERT_RESEND_HOURS
+          value: "24"
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
