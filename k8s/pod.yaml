@@ -11,7 +11,7 @@ spec:
   automountServiceAccountToken: false
   containers:
     - name: btmgr
-      image: ghcr.io/nforceroh/btmgr:master
+      image: ghcr.io/nforceroh/btmgr:latest
       imagePullPolicy: Always
       args:
         - --dry-run

@@ -123,7 +123,7 @@ applying again to start another run:
 kubectl delete -f k8s/pod.yaml
 ```
 
-Pushes to `master`, version tags, pull requests, and the weekly schedule build
+Pushes to `main`, version tags, pull requests, and the weekly schedule build
 and build the image through the shared
 [nforceroh/.github](https://github.com/nforceroh/.github) workflow. Publishes
 from `main` and version tags go to `ghcr.io/nforceroh/btmgr`; the workflow is
