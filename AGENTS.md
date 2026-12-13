@@ -11,3 +11,7 @@ needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/a
 ### Domain docs
 
 single-context. See `docs/agents/domain.md`.
+
+### Architecture reviews
+
+Always store architecture reviews in this repo under `docs/architecture-reviews/` (never only in the OS temp directory).

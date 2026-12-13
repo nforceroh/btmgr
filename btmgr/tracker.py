@@ -15,6 +15,7 @@ import logging
 import re
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass, field
 from urllib.error import HTTPError
 
 logger = logging.getLogger(__name__)
@@ -168,11 +169,43 @@ def parse_seeding_back(html_text):
     return items
 
 
-def get_requirement_status(cookie):
-    """Fetch the peers list and return {name: requirement_met}."""
-    html_text = fetch_peers_html(cookie)
-    return {name: info["requirement_met"]
-            for name, info in parse_peers(html_text).items()}
+def _normalize_name(name):
+    """Deluge stores scene names with dots ('Marshals.S02E07...WEB.h264-ETHEL');
+    the tracker's peers list shows them with spaces ('Marshals S02E07...WEB h264-ETHEL').
+    and without the release-group suffix. Normalize by lowercasing, replacing
+    . and _ with spaces, and truncating at the last '-' group marker so both
+    sides compare equal."""
+    n = name.lower().replace("_", " ").replace(".", " ")
+    n = re.sub(r"\s+", " ", n).strip()
+    # drop file extension if present
+    n = re.sub(r" (mkv|mp4|avi|rar|iso|torrent)$", "", n)
+    # drop trailing release group: everything from the last ' -group' chunk
+    if " -" in n:
+        n = n.rsplit(" -", 1)[0].strip()
+    return n
+
+
+@dataclass
+class TrackerStatus:
+    requirements: dict = field(default_factory=dict)
+    alert: dict | None = None
+    seeding_back: list = field(default_factory=list)
+    seeding_back_error: str | None = None
+
+    def __post_init__(self):
+        self._by_norm = {
+            _normalize_name(n): met for n, met in self.requirements.items()
+        }
+        self._seeding_back_norms = {
+            _normalize_name(item["name"]) for item in self.seeding_back
+        }
+
+    def requirement_met(self, name):
+        """True/False when the peers list lists the torrent, else None."""
+        return self._by_norm.get(_normalize_name(name))
+
+    def is_seeding_back(self, name):
+        return _normalize_name(name) in self._seeding_back_norms
 
 
 def get_tracker_status(cookie, timeout=30):
@@ -202,9 +235,9 @@ def get_tracker_status(cookie, timeout=30):
             logger.debug("tracker seed-back parse: parsed_entries=%d", len(seeding_back))
         except Exception as exc:
             seeding_back_error = f"{type(exc).__name__}: {exc}"
-    return {
-        "requirements": requirements,
-        "alert": alert,
-        "seeding_back": seeding_back,
-        "seeding_back_error": seeding_back_error,
-    }
+    return TrackerStatus(
+        requirements=requirements,
+        alert=alert,
+        seeding_back=seeding_back,
+        seeding_back_error=seeding_back_error,
+    )

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Architecture review for btmgr</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      .seam { stroke-dasharray: 4 4; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .band { border-left: 4px solid #94a3b8; }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+      <header class="space-y-3">
+        <h1 class="font-serif text-4xl">Architecture review — btmgr</h1>
+        <p class="text-sm text-slate-500">2026-12-13 · hot spots: <span class="font-mono">btmgr/app.py</span>, <span class="font-mono">btmgr/tracker.py</span></p>
+        <div class="flex flex-wrap gap-4 text-xs uppercase tracking-wider text-slate-600">
+          <span class="flex items-center gap-2"><span class="inline-block h-4 w-6 border-2 border-slate-700 bg-white"></span> module</span>
+          <span class="flex items-center gap-2"><span class="inline-block h-0 w-8 border-t-2 border-dashed border-slate-500"></span> seam</span>
+          <span class="flex items-center gap-2"><span class="inline-block h-4 w-6 border-2 border-red-600 bg-red-50"></span> leakage</span>
+          <span class="flex items-center gap-2"><span class="inline-block h-4 w-6 border-4 border-slate-900 bg-slate-900"></span> deep module</span>
+        </div>
+      </header>
+
+      <section id="candidates" class="space-y-10">
+
+        <!-- Candidate 1 -->
+        <article id="candidate-1" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-serif text-2xl mr-2">1. Collapse <span class="font-mono text-xl">run()</span> into a deep lifecycle module</h2>
+            <span class="rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">Strong</span>
+            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">in-process</span>
+          </div>
+          <p class="font-mono text-sm text-slate-600">btmgr/app.py — run(), candidate_checks(), is_candidate(), is_cooling(), normalize_name(), _log_candidate_diagnostic()</p>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before — one shallow caller, decisions scattered</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <pre class="mermaid">
+flowchart TD
+  R["run() — app.py<br/>env · fetch · decide · print · mutate"]
+  R --> A["candidate_checks()"]
+  R --> B["is_cooling(t, now)"]
+  R --> C["normalize_name() ×3"]
+  R --> D["_handle_seed_back_alert()"]
+  R --> E["StateStore CRUD ×6"]
+  R --> F["get_tracker_status() → dict"]
+  classDef hot stroke:#dc2626,stroke-width:2px,color:#991b1b
+  class R hot
+                </pre>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After — decisions behind one interface</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <pre class="mermaid">
+flowchart TD
+  R2["run() — thin adapter<br/>fetch · apply · print"]
+  L["Lifecycle module<br/>interface: plan(torrents, peers, clock, now, config)"]
+  P["Plan<br/>relabel · delete · keep + reason"]
+  R2 --> L --> P
+  L -.-> S["cooldown clock<br/>SQLite / in-memory adapters"]
+  classDef deep fill:#0f172a,color:#ffffff,stroke:#0f172a,stroke-width:3px
+  class L deep
+                </pre>
+              </div>
+            </div>
+          </div>
+
+          <p><strong>Problem:</strong> <span class="font-mono">run()</span> mixes config, fetching, Candidate/Cooldown decisions, printing, and mutation — the decision branches have no test surface.</p>
+          <p><strong>Solution:</strong> One deep lifecycle module: plan in, actions out; <span class="font-mono">run()</span> becomes a thin fetching/applying adapter.</p>
+          <ul class="list-disc pl-5 text-sm space-y-1">
+            <li>locality: decision bugs in one module</li>
+            <li>leverage: one interface, every torrent</li>
+            <li>tests hit one interface</li>
+            <li>interface shrinks; implementation absorbs helpers</li>
+          </ul>
+        </article>
+
+        <!-- Candidate 2 -->
+        <article id="candidate-2" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-serif text-2xl mr-2">2. Deepen the peers list module: name matching behind one seam</h2>
+            <span class="rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">Strong</span>
+            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">mock</span>
+          </div>
+          <p class="font-mono text-sm text-slate-600">btmgr/tracker.py — get_tracker_status(), get_requirement_status() · btmgr/app.py:207-217,229 · btmgr/notify.py (BASE_URL import)</p>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before — interface as wide as implementation</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4 flex items-end justify-center gap-10 h-56">
+                <div class="text-center">
+                  <div class="w-24 bg-red-200 border-2 border-red-500" style="height:130px"></div>
+                  <p class="text-xs uppercase tracking-wider mt-2">interface<br/>dict · normalize · tri-state</p>
+                </div>
+                <div class="text-center">
+                  <div class="w-24 bg-slate-200 border-2 border-slate-500" style="height:70px"></div>
+                  <p class="text-xs uppercase tracking-wider mt-2">implementation<br/>fetch + parse</p>
+                </div>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After — small interface, deep implementation</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4 flex items-end justify-center gap-10 h-56">
+                <div class="text-center">
+                  <div class="w-24 bg-emerald-200 border-2 border-emerald-600" style="height:40px"></div>
+                  <p class="text-xs uppercase tracking-wider mt-2">interface<br/>requirement_met(name)</p>
+                </div>
+                <div class="text-center">
+                  <div class="w-24 bg-slate-800 border-4 border-slate-900" style="height:150px"></div>
+                  <p class="text-xs uppercase tracking-wider mt-2">implementation<br/>fetch · parse · normalize</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p><strong>Problem:</strong> Peers list name matching leaks across the seam — <span class="font-mono">app.py</span> owns <span class="font-mono">normalize_name()</span> and re-derives the Requirement met tri-state (met / not met / not listed) from a raw dict.</p>
+          <p><strong>Solution:</strong> Deepen the peers list module so lookup by torrent name is its interface, with normalization inside.</p>
+          <ul class="list-disc pl-5 text-sm space-y-1">
+            <li>locality: name matching in one module</li>
+            <li>leverage: one lookup, all callers</li>
+            <li>tri-state stops leaking across seam</li>
+          </ul>
+        </article>
+
+        <!-- Candidate 3 -->
+        <article id="candidate-3" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-serif text-2xl mr-2">3. Deepen Hit &amp; Run alert handling into one module</h2>
+            <span class="rounded-full bg-amber-500 px-3 py-1 text-xs font-semibold text-white">Worth exploring</span>
+            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">ports &amp; adapters</span>
+          </div>
+          <p class="font-mono text-sm text-slate-600">btmgr/app.py — _handle_seed_back_alert(), _alert_signature() · btmgr/notify.py · btmgr/state.py (alert_state methods)</p>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before — five thin bands per alert</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4 space-y-1 h-56 flex flex-col justify-center">
+                <div class="band bg-slate-50 h-8 flex items-center px-3 text-xs uppercase tracking-wider">app.py — print alert</div>
+                <div class="band bg-slate-50 h-8 flex items-center px-3 text-xs uppercase tracking-wider">app.py — signature + resend rule</div>
+                <div class="band bg-slate-50 h-8 flex items-center px-3 text-xs uppercase tracking-wider">state.py — alert CRUD</div>
+                <div class="band bg-slate-50 h-8 flex items-center px-3 text-xs uppercase tracking-wider">notify.py — build email</div>
+                <div class="band bg-slate-50 h-8 flex items-center px-3 text-xs uppercase tracking-wider">notify.py — SMTP send</div>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After — one thick band</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4 h-56 flex flex-col justify-center">
+                <div class="deep text-white h-40 flex flex-col items-center justify-center gap-1 rounded">
+                  <span class="text-xs uppercase tracking-wider">Alert module</span>
+                  <span class="text-xs text-slate-300">due? → send · record · clear</span>
+                  <span class="text-xs text-slate-400">SMTP adapter at seam</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p><strong>Problem:</strong> Alert decisions are split across <span class="font-mono">app.py</span>, StateStore alert CRUD, and <span class="font-mono">notify.py</span>, with signature and resend rules living in the caller.</p>
+          <p><strong>Solution:</strong> One deep alert module owns due/not-due decisions; SMTP sits behind an adapter seam.</p>
+          <ul class="list-disc pl-5 text-sm space-y-1">
+            <li>locality: resend logic in one module</li>
+            <li>tests hit one interface</li>
+            <li>SMTP adapter swaps in tests</li>
+          </ul>
+        </article>
+
+        <!-- Candidate 4 -->
+        <article id="candidate-4" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-serif text-2xl mr-2">4. Deepen StateStore: from CRUD pass-through to cooldown clock</h2>
+            <span class="rounded-full bg-amber-500 px-3 py-1 text-xs font-semibold text-white">Worth exploring</span>
+            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">local-substitutable</span>
+          </div>
+          <p class="font-mono text-sm text-slate-600">btmgr/state.py · btmgr/app.py cooldown call sites (get_cooldown_started_at, start_cooldown, end_cooldown)</p>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before — caller sequences the clock</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <pre class="mermaid">
+flowchart LR
+  APP["app.py run()"] --> S1["start_cooldown()"]
+  APP --> S2["get_cooldown_started_at()"]
+  APP --> S3["end_cooldown()"]
+  APP --> S4["get_alert_state()"]
+  APP --> S5["record_alert_sent()"]
+  APP --> S6["clear_alert_state()"]
+                </pre>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After — clock behind one interface</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <pre class="mermaid">
+flowchart LR
+  APP2["app.py run()"] --> CLK["Cooldown clock module<br/>begin · elapsed · finish"]
+  CLK --> SQ["SQLite adapter"]
+  CLK --> MEM["In-memory adapter"]
+  classDef deep fill:#0f172a,color:#ffffff,stroke:#0f172a,stroke-width:3px
+  class CLK deep
+                </pre>
+              </div>
+            </div>
+          </div>
+
+          <p><strong>Problem:</strong> StateStore is shallow — eight CRUD methods whose interface nearly matches the SQL implementation, forcing <span class="font-mono">app.py</span> to sequence clock rules (missing start → restart, delete → end row).</p>
+          <p><strong>Solution:</strong> Deepen it into a cooldown clock module — begin, elapsed, finish — with SQLite and in-memory adapters.</p>
+          <ul class="list-disc pl-5 text-sm space-y-1">
+            <li>locality: clock rules in one module</li>
+            <li>two adapters justify the seam</li>
+            <li>CRUD interface deleted</li>
+          </ul>
+          <div class="rounded-lg bg-amber-50 border border-amber-300 px-4 py-2 text-sm text-amber-900">
+            Preserves ADR-0002: SQLite clock on PVC stays; only the interface deepens.
+          </div>
+        </article>
+
+        <!-- Candidate 5 -->
+        <article id="candidate-5" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-serif text-2xl mr-2">5. Delete dead shallow modules</h2>
+            <span class="rounded-full bg-slate-500 px-3 py-1 text-xs font-semibold text-white">Speculative</span>
+            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">in-process</span>
+          </div>
+          <p class="font-mono text-sm text-slate-600">btmgr/deluge.py — pause_torrents() · btmgr/tracker.py — get_requirement_status() · btmgr/app.py — is_cooling(t, now)</p>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before — dead interface surface</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4 h-44 flex flex-col justify-center gap-2">
+                <p class="font-mono text-sm text-slate-400 line-through">pause_torrents() — no callers</p>
+                <p class="font-mono text-sm text-slate-400 line-through">get_requirement_status() — no callers</p>
+                <p class="font-mono text-sm text-slate-400 line-through">is_cooling(t, now) — now unused</p>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After — gone, nothing moves</p>
+              <div class="rounded-lg border border-slate-200 bg-white p-4 h-44 flex flex-col justify-center gap-2">
+                <p class="text-sm text-slate-600">Deletion test: complexity vanishes.</p>
+                <p class="text-sm text-slate-600">Interface shrinks at no cost.</p>
+              </div>
+            </div>
+          </div>
+
+          <p><strong>Problem:</strong> <span class="font-mono">pause_torrents()</span> and <span class="font-mono">get_requirement_status()</span> have no callers; <span class="font-mono">is_cooling()</span> takes a <span class="font-mono">now</span> it ignores.</p>
+          <p><strong>Solution:</strong> Delete the dead pass-throughs; the deletion test says complexity vanishes, not concentrates.</p>
+          <ul class="list-disc pl-5 text-sm space-y-1">
+            <li>deletion test: complexity vanishes</li>
+            <li>interface shrinks at no cost</li>
+          </ul>
+        </article>
+
+      </section>
+
+      <section id="top-recommendation" class="rounded-xl deep text-white p-8 space-y-2">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
+        <h2 class="font-serif text-3xl">Start with candidate 1 — collapse <span class="font-mono text-2xl">run()</span> into a deep lifecycle module</h2>
+        <p class="text-slate-300">Hottest file, untested decision branches, and candidates 2–4 become internal seams once the lifecycle interface exists. <a class="underline text-emerald-300" href="#candidate-1">Jump to candidate 1 ↑</a></p>
+      </section>
+
+    </main>
+  </body>
+</html>

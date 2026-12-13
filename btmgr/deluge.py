@@ -61,9 +61,6 @@ class DelugeClient:
         # result: {torrent_id: {key: value, ...}, ...}
         return [{"id": tid, **info} for tid, info in (result or {}).items()]
 
-    def pause_torrents(self, torrent_ids):
-        return self._rpc("core.pause_torrents", [list(torrent_ids)])
-
     def set_label(self, torrent_id, label):
         return self._rpc("label.set_torrent", [torrent_id, label])
 

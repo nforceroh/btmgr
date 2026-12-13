@@ -151,7 +151,10 @@ btmgr/
 ├ .venv/                  # Python venv (gitignored)
 ├── btmgr/                  # Python package
 │   ├── __init__.py
-│   ├── app.py                  # main entry point (state machine)
+│   ├── app.py                  # main entry point (thin adapter)
+│   ├── lifecycle.py            # candidate -> cooldown -> delete decisions
+│   ├── alerts.py               # Hit & Run alert decisions + notification
+│   ├── state.py                # cooldown clock + alert state (SQLite / in-memory)
 ├── Dockerfile              # production image
 ├── k8s/                    # Kubernetes manifests
 │   ├── deluge.py          # Deluge RPC client wrapper

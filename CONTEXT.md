@@ -31,3 +31,11 @@ _Avoid_: grace period, buffer
 **Cooldown label**:
 The Deluge label `completed-cooldown`, replacing `completed` on a candidate when it enters cooldown. It marks cooldown state and survives restarts; it does not record when cooldown began.
 _Avoid_: running state (implementation detail)
+
+**Lifecycle**:
+The per-run decision for every Deluge torrent — relabel a candidate whose requirement is met, delete a torrent whose cooldown has elapsed, restart a missing cooldown clock, or keep seeding — computed from Deluge state, the peers list, and recorded cooldown starts.
+_Avoid_: state machine (implementation detail)
+
+**Cooldown clock**:
+The record of when each torrent entered cooldown, kept in the SQLite store on the PVC (per ADR-0002). The cooldown label marks *that* a torrent is cooling; the clock records *when* it began.
+_Avoid_: cooldown state (ambiguous with the label)

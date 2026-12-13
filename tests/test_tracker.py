@@ -57,7 +57,9 @@ class TrackerLoggingTests(unittest.TestCase):
             with self.assertLogs("btmgr.tracker", level="DEBUG") as logged:
                 status = get_tracker_status("unused-cookie")
 
-        self.assertTrue(status["requirements"]["Example.Release"])
+        self.assertTrue(status.requirements["Example.Release"])
+        self.assertTrue(status.requirement_met("Example.Release"))
+        self.assertIsNone(status.requirement_met("Missing.Release"))
         self.assertIn(
             "table_rows=1 seeding_cells=1 parsed_entries=1 "
             "password_input=False challenge_marker=False",
